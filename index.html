@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Scooter control</title>
+<meta name="claude:search" content="A personal Bluetooth control panel for a Xiaomi M365 electric scooter. Connect from the browser to see battery, voltage, speed and mileage, lock or unlock the motor, and change cruise control, tail light and regen braking. Styled like a precision instrument with a large battery readout.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#fff,#1e2023);--ink:light-dark(#111,#eee);--mute:light-dark(#666,#999);--acc:#ff4f00;--ok:#00a05a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Geist,system-ui,sans-serif;overflow-x:clip}
+main{max-width:640px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:34px;line-height:1.05;margin:4px 0 4px;font-weight:700}
+button{font:inherit;min-height:48px;border-radius:12px;border:0;padding:0 18px;cursor:pointer;font-weight:500}
+button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+#st{color:var(--mute);font-size:14px}
+#conn{background:var(--ink);color:var(--bg)}
+</style>
+<div class="top">
+ <div><h1>Scooter control</h1><div id="st">Not connected</div></div>
+ <button id="conn">Connect</button>
+</div>
+
+<style>
+.gauge{margin:20px 0;background:var(--card);border-radius:18px;padding:20px}
+.big{font-size:72px;font-weight:700;line-height:1}
+.big small{font-size:28px;color:var(--mute)}
+.scale{height:14px;background:light-dark(#ddd,#2b2e32);border-radius:7px;margin:14px 0 6px;overflow:hidden}
+.scale i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
+.ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.stats div{font-size:13px;color:var(--mute)}
+.stats b{display:block;font-size:22px;color:var(--ink)}
+</style>
+<section class="gauge">
+ <div class="big"><span id="pct">--</span><small>%</small></div>
+ <div class="scale"><i id="bar"></i></div>
+ <div class="ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
+ <div class="stats">
+  <div>Voltage<b id="volt">--</b></div>
+  <div>Speed<b id="spd">--</b></div>
+  <div>Total<b id="odo">--</b></div>
+ </div>
+</section>
+
+<style>
+.lock{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#lk{background:var(--acc);color:#fff;font-size:18px;min-height:64px}
+#ul{background:var(--ok);color:#fff;font-size:18px;min-height:64px}
+</style>
+<section class="lock">
+ <button id="lk" disabled>Lock</button>
+ <button id="ul" disabled>Unlock</button>
+</section>
+
+<style>
+.set{margin-top:20px;background:var(--card);border-radius:18px;padding:8px 20px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid light-dark(#eee,#2b2e32)}
+.row:last-child{border:0}
+.seg{display:flex;gap:6px}
+.seg button{min-height:44px;padding:0 14px;background:light-dark(#eee,#2b2e32);color:var(--ink)}
+.seg button.on{background:var(--ink);color:var(--bg)}
+</style>
+<section class="set">
+ <div class="row"><span>Cruise control</span><div class="seg" data-k="cruise"><button data-v="0">Off</button><button data-v="1">On</button></div></div>
+ <div class="row"><span>Tail light always on</span><div class="seg" data-k="tail"><button data-v="0">Off</button><button data-v="2">On</button></div></div>
+ <div class="row"><span>Regen braking</span><div class="seg" data-k="kers"><button data-v="0">Weak</button><button data-v="1">Med</button><button data-v="2">Strong</button></div></div>
+</section>
+
+<style>
+details{margin-top:20px;font-size:14px;color:var(--mute)}
+#log{white-space:pre-wrap;font-size:12px;max-height:180px;overflow:auto;background:var(--card);padding:10px;border-radius:10px}
+</style>
+<details><summary>Connection log</summary><div id="log"></div></details>
+<p style="font-size:13px;color:var(--mute)">Needs a browser with Web Bluetooth: Chrome on Android or desktop, or the Bluefy browser on iPhone. Lock only stops the motor; it isn't theft-proof.</p>
+</main>
+
+<script>
+{
+const SVC='6e400001-b5a3-f393-e0a9-e50e24dcca9e',TXU='6e400002-b5a3-f393-e0a9-e50e24dcca9e',RXU='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const $=id=>document.getElementById(id);
+let dev,tx,buf=[],poll,busy=false;
+const log=m=>{const l=$('log');l.textContent=(new Date().toLocaleTimeString()+' '+m+'\n'+l.textContent).slice(0,4000)};
+const st=m=>$('st').textContent=m;
+
+function pkt(addr,cmd,arg,pl){
+ const b=[pl.length+2,addr,cmd,arg,...pl];
+ const cs=(b.reduce((a,x)=>a+x,0)^0xFFFF)&0xFFFF;
+ return new Uint8Array([0x55,0xAA,...b,cs&255,cs>>8]);
+}
+async function send(p){
+ if(!tx)return;
+ while(busy)await new Promise(r=>setTimeout(r,20));
+ busy=true;
+ try{tx.writeValueWithoutResponse?await tx.writeValueWithoutResponse(p):await tx.writeValue(p)}
+ catch(e){log('write failed: '+e.message)}
+ busy=false;
+}
+const readEsc=(r,n)=>send(pkt(0x20,0x01,r,[n]));
+const readBms=(r,n)=>send(pkt(0x22,0x01,r,[n]));
+const write=(r,v)=>send(pkt(0x20,0x03,r,[v&255,v>>8]));
+
+function onData(e){
+ const v=new Uint8Array(e.target.value.buffer);
+ buf.push(...v);
+ while(buf.length>=6){
+  const i=buf.findIndex((x,j)=>x===0x55&&buf[j+1]===0xAA);
+  if(i<0){buf=[];return}
+  if(i>0)buf=buf.slice(i);
+  const len=buf[2],tot=len+6;
+  if(buf.length<tot)return;
+  const f=buf.slice(0,tot);buf=buf.slice(tot);
+  handle(f[3],f[5],f.slice(6,tot-2));
+ }
+}
+const u16=(d,o=0)=>d[o]|(d[o+1]<<8);
+const s16=(d,o=0)=>{const x=u16(d,o);return x>32767?x-65536:x};
+function handle(src,reg,d){
+ if(src===0x25&&reg===0x32&&d.length>=2){const p=u16(d);$('pct').textContent=p;$('bar').style.width=Math.min(p,100)+'%'}
+ else if(src===0x25&&reg===0x35&&d.length>=2){$('volt').textContent=(u16(d)/100).toFixed(1)+'V'}
+ else if(src===0x23&&reg===0xB5&&d.length>=2){$('spd').textContent=(Math.abs(s16(d))/1000).toFixed(1)+' km/h'}
+ else if(src===0x23&&reg===0x29&&d.length>=4){$('odo').textContent=((d[0]|d[1]<<8|d[2]<<16|d[3]*16777216)/1000).toFixed(1)+' km'}
+}
+async function tick(){await readBms(0x32,2);await readBms(0x35,2);await readEsc(0xB5,2);await readEsc(0x29,4)}
+
+async function connect(){
+ if(!navigator.bluetooth){st('This browser has no Bluetooth. Use Chrome (Android) or Bluefy (iPhone).');return}
+ try{
+  st('Choose your scooter…');
+  dev=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'MIScooter'}],optionalServices:[SVC]});
+  dev.addEventListener('gattserverdisconnected',()=>{st('Disconnected');clearInterval(poll);tx=null;toggle(false)});
+  const srv=await dev.gatt.connect();
+  const s=await srv.getPrimaryService(SVC);
+  tx=await s.getCharacteristic(TXU);
+  const rx=await s.getCharacteristic(RXU);
+  rx.addEventListener('characteristicvaluechanged',onData);
+  await rx.startNotifications();
+  st('Connected to '+dev.name);log('connected '+dev.name);toggle(true);
+  tick();poll=setInterval(tick,1500);
+  setTimeout(()=>{if($('pct').textContent==='--')log('No replies yet. If this stays empty, the scooter firmware may use encrypted Bluetooth.')},6000);
+ }catch(e){st('Not connected');log(e.message)}
+}
+function toggle(on){$('lk').disabled=$('ul').disabled=!on;$('conn').textContent=on?'Disconnect':'Connect'}
+
+$('conn').addEventListener('click',()=>{if(dev&&dev.gatt.connected)dev.gatt.disconnect();else connect()});
+$('lk').addEventListener('click',()=>{write(0x70,1);log('lock sent')});
+$('ul').addEventListener('click',()=>{write(0x71,1);log('unlock sent')});
+const REG={cruise:0x7C,tail:0x7D,kers:0x7B};
+document.querySelectorAll('.seg').forEach(g=>g.addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ if(!tx){st('Connect first');return}
+ g.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+ write(REG[g.dataset.k],+b.dataset.v);log(g.dataset.k+' = '+b.dataset.v);
+}));
+}
+</script>
+</body>
+</html>
