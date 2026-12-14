@@ -81,6 +81,12 @@ button:disabled{opacity:.4;cursor:default}
 details{margin-top:20px;font-size:14px;color:var(--mute)}
 #log{white-space:pre-wrap;font-size:12px;max-height:180px;overflow:auto;background:var(--card);padding:10px;border-radius:10px}
 </style>
+<section class="set" style="margin-top:20px">
+ <div class="row"><span>Controller (DRV) firmware</span><b id="drv">--</b></div>
+ <div class="row"><span>Battery (BMS) firmware</span><b id="bmsv">--</b></div>
+ <div class="row"><span>Serial number</span><b id="sn" style="font-size:13px">--</b></div>
+ <div class="row" id="verdict" style="font-size:14px;color:var(--mute)">Connect to check whether custom firmware can be flashed.</div>
+</section>
 <details><summary>Connection log</summary><div id="log"></div></details>
 <p style="font-size:13px;color:var(--mute)">Needs a browser with Web Bluetooth: Chrome on Android or desktop, or the Bluefy browser on iPhone. Lock only stops the motor; it isn't theft-proof.</p>
 </main>
@@ -129,6 +135,14 @@ function handle(src,reg,d){
  if(src===0x25&&reg===0x32&&d.length>=2){const p=u16(d);$('pct').textContent=p;$('bar').style.width=Math.min(p,100)+'%'}
  else if(src===0x25&&reg===0x35&&d.length>=2){$('volt').textContent=(u16(d)/100).toFixed(1)+'V'}
  else if(src===0x23&&reg===0xB5&&d.length>=2){$('spd').textContent=(Math.abs(s16(d))/1000).toFixed(1)+' km/h'}
+ else if(src===0x23&&reg===0x1A&&d.length>=2){
+  const v=u16(d),s=((v>>8)&15)+'.'+((v>>4)&15)+'.'+(v&15);
+  $('drv').textContent=s;log('DRV '+s);
+  const n=((v>>8)&15)*100+((v>>4)&15)*10+(v&15);
+  $('verdict').textContent=n<=156?'DRV '+s+' is in the range custom firmware tools support for the original M365 (1.3.4–1.5.6).':'DRV '+s+' is newer than the usual supported range. Flashing may need a downgrade or an ST-Link.';
+ }
+ else if(src===0x25&&reg===0x17&&d.length>=2){const v=u16(d);$('bmsv').textContent=((v>>8)&15)+'.'+((v>>4)&15)+'.'+(v&15)}
+ else if(src===0x23&&reg===0x10&&d.length>=10){$('sn').textContent=String.fromCharCode(...d.filter(c=>c>31&&c<127))}
  else if(src===0x23&&reg===0x29&&d.length>=4){$('odo').textContent=((d[0]|d[1]<<8|d[2]<<16|d[3]*16777216)/1000).toFixed(1)+' km'}
 }
 async function tick(){await readBms(0x32,2);await readBms(0x35,2);await readEsc(0xB5,2);await readEsc(0x29,4)}
@@ -146,6 +160,7 @@ async function connect(){
   rx.addEventListener('characteristicvaluechanged',onData);
   await rx.startNotifications();
   st('Connected to '+dev.name);log('connected '+dev.name);toggle(true);
+  await readEsc(0x1A,2);await readBms(0x17,2);await readEsc(0x10,14);
   tick();poll=setInterval(tick,1500);
   setTimeout(()=>{if($('pct').textContent==='--')log('No replies yet. If this stays empty, the scooter firmware may use encrypted Bluetooth.')},6000);
  }catch(e){st('Not connected');log(e.message)}
