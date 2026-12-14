@@ -36,23 +36,36 @@ button:disabled{opacity:.4;cursor:default}
 
 <style>
 .gauge{margin:20px 0;background:var(--card);border-radius:18px;padding:20px}
-.big{font-size:72px;font-weight:700;line-height:1}
-.big small{font-size:28px;color:var(--mute)}
+.sp{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.big{font-size:clamp(96px,26vw,150px);font-weight:700;line-height:.9;font-variant-numeric:tabular-nums}
+.big small{font-size:28px;color:var(--mute);margin-left:6px}
+.tag{background:var(--ink);color:var(--bg);border-radius:999px;padding:6px 14px;font-weight:700;font-size:15px}
 .scale{height:14px;background:light-dark(#ddd,#2b2e32);border-radius:7px;margin:14px 0 6px;overflow:hidden}
 .scale i{display:block;height:100%;width:0;background:var(--acc);transition:width .4s}
 .ticks{display:flex;justify-content:space-between;font-size:13px;color:var(--mute)}
-.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px}
+.bat{margin-top:20px;padding-top:16px;border-top:1px solid light-dark(#eee,#2b2e32)}
+.bat .row2{display:flex;align-items:baseline;gap:8px}
+.bat .pc{font-size:40px;font-weight:700;line-height:1}
+.bat .scale{height:10px;margin:10px 0 0}
+.bat .scale i{background:var(--ok)}
+.stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:14px}
 .stats div{font-size:13px;color:var(--mute)}
 .stats b{display:block;font-size:22px;color:var(--ink)}
 </style>
 <section class="gauge">
- <div class="big"><span id="pct">--</span><small>%</small></div>
- <div class="scale"><i id="bar"></i></div>
- <div class="ticks"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>
- <div class="stats">
-  <div>Voltage<b id="volt">--</b></div>
-  <div>Speed<b id="spd">--</b></div>
-  <div>Total<b id="odo">--</b></div>
+ <div class="sp">
+  <div class="big"><span id="spd">0.0</span><small>km/h</small></div>
+  <span class="tag" id="modeTag">--</span>
+ </div>
+ <div class="scale"><i id="sbar"></i></div>
+ <div class="ticks"><span>0</span><span>10</span><span>20</span><span>30</span></div>
+ <div class="bat">
+  <div class="row2"><span class="pc"><span id="pct">--</span>%</span><span style="color:var(--mute)">battery</span></div>
+  <div class="scale"><i id="bar"></i></div>
+  <div class="stats">
+   <div>Voltage<b id="volt">--</b></div>
+   <div>Total<b id="odo">--</b></div>
+  </div>
  </div>
 </section>
 
@@ -142,11 +155,11 @@ function handle(src,reg,d){
  const ver=v=>((v>>8)&15)+'.'+((v>>4)&15)+'.'+(v&15);
  if(src===0x25&&reg===0x32&&d.length>=2){const p=u16(d);$('pct').textContent=p;$('bar').style.width=Math.min(p,100)+'%'}
  else if(src===0x23&&reg===0x48&&d.length>=2){$('volt').textContent=(u16(d)/100).toFixed(1)+'V'}
- else if(src===0x23&&reg===0x75&&d.length>=2){const m=u16(d);$('mode').textContent=m+' ('+(['Drive','Eco','Sport'][m]||'?')+')';document.querySelectorAll('[data-k=mode] button').forEach(x=>x.classList.toggle('on',+x.dataset.v===m));}
+ else if(src===0x23&&reg===0x75&&d.length>=2){const m=u16(d);$('mode').textContent=m+' ('+(['Drive','Eco','Sport'][m]||'?')+')';$('modeTag').textContent=['Drive','Eco','Sport'][m]||'--';document.querySelectorAll('[data-k=mode] button').forEach(x=>x.classList.toggle('on',+x.dataset.v===m));}
  else if(src===0x23&&(reg===0x1D||reg===0xB2)&&d.length>=2){window._st=window._st||{};const h=u16(d).toString(2).padStart(16,'0');if(window._st[reg]&&window._st[reg]!==h)log('status '+reg.toString(16)+' changed '+window._st[reg]+' -> '+h);window._st[reg]=h;$('stat').textContent=(window._st[0x1D]||'?')+' / '+(window._st[0xB2]||'?');}
  else if(src===0x23&&reg===0x67&&d.length>=2){$('bmsv').textContent=ver(u16(d))}
  else if(src===0x23&&reg===0x68&&d.length>=2){$('blev').textContent=ver(u16(d))}
- else if(src===0x23&&reg===0xB5&&d.length>=2){$('spd').textContent=(Math.abs(s16(d))/1000).toFixed(1)+' km/h'}
+ else if(src===0x23&&reg===0xB5&&d.length>=2){{const k=Math.abs(s16(d))/1000;$('spd').textContent=k.toFixed(1);$('sbar').style.width=Math.min(k/30*100,100)+'%'}}
  else if(src===0x23&&reg===0x1A&&d.length>=2){
   const v=u16(d),s=((v>>8)&15)+'.'+((v>>4)&15)+'.'+(v&15);
   $('drv').textContent=s;log('DRV '+s);
